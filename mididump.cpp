@@ -7,6 +7,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 bool parse_chunk(const unsigned char* const buf, const char* const chunk_type, unsigned int* const chunk_size, const int track_idx = -1)
@@ -86,7 +87,7 @@ int main(const int argc, const char* const* const argv)
 		return 2;
 	}
 
-	unsigned char buf[14];
+	unsigned char buf[16];
 	unsigned int size;
 
 	if (fread(buf, 1, 14, fp) != 14)
@@ -171,7 +172,7 @@ int main(const int argc, const char* const* const argv)
 				return read_error(argv[1], fp);
 			}
 
-			int len = 0;
+			int len = 0, meta = EOF;
 			bool text = false;
 
 			switch (event >> 4)
@@ -218,7 +219,7 @@ int main(const int argc, const char* const* const argv)
 						{
 							running_status = 0;
 
-							const int meta = fgetc(fp);
+							meta = fgetc(fp);
 							if (meta == EOF || !size--) return read_error(argv[1], fp);
 
 							printf(" %02X", meta);
@@ -245,6 +246,7 @@ int main(const int argc, const char* const* const argv)
 					if (data == EOF || !size--) return read_error(argv[1], fp);
 				}
 
+				if (j < sizeof(buf)) buf[j] = data;
 				const int& c = data;
 
 				if (text && c >= 0x20 && c != '"' && c != '\\' && c < 0x7F)
@@ -270,6 +272,56 @@ int main(const int argc, const char* const* const argv)
 			}
 
 			if (quote) putchar('"');
+
+			switch (meta)
+			{
+				case 0x51:
+				{
+					const int tempo = (buf[0] << 16) | (buf[1] << 8) | buf[2];
+					if (len < 3) break;
+
+					printf(" [%.6g BPM]", 60.0e+06 / (double)tempo);
+					break;
+				}
+
+				case 0x58:
+				{
+					const int num = buf[0], denom = buf[1];
+					if (len < 4 || denom > 31) break;
+
+					printf(" [%d/%d]", num, 1 << denom);
+					break;
+				}
+
+				case 0x59:
+				{
+					const int sig = (signed char)buf[0], scale = buf[1];
+					if (len < 2 || abs(sig) > 7 || scale > 1) break;
+
+					static const char key[15][2][4] =
+					{
+						{ "Cb", "Ab" },
+						{ "Gb", "Eb" },
+						{ "Db", "Bb" },
+						{ "Ab", "F"  },
+						{ "Eb", "C"  },
+						{ "Bb", "G"  },
+						{ "F",  "D"  },
+						{ "C",  "A"  },
+						{ "G",  "E"  },
+						{ "D",  "B"  },
+						{ "A",  "F#" },
+						{ "E",  "C#" },
+						{ "B",  "G#" },
+						{ "F#", "D#" },
+						{ "C#", "A#" },
+					};
+
+					printf(" [%s %s]", key[sig + 7][scale], !scale ? "major" : "minor");
+					break;
+				}
+			}
+
 			putchar('\n');
 		}
 
