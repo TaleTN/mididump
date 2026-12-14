@@ -1,4 +1,4 @@
-// Copyright (C) 2025 Theo Niessink <theo@taletn.com>
+// Copyright (C) 2025, 2026 Theo Niessink <theo@taletn.com>
 // This work is free. You can redistribute it and/or modify it under the
 // terms of the Do What The Fuck You Want To Public License, Version 2,
 // as published by Sam Hocevar. See http://www.wtfpl.net/ for more details.
@@ -137,6 +137,7 @@ int main(const int argc, const char* const* const argv)
 		if (track_chunk) i++;
 
 		unsigned long long abs_time = 0;
+		int running_status = 0;
 		bool end_of_track = !track_chunk;
 
 		while (!end_of_track)
@@ -151,10 +152,24 @@ int main(const int argc, const char* const* const argv)
 			abs_time += delta_time;
 			printf("%+6d %7llu:  ", delta_time, abs_time);
 
-			const int event = fgetc(fp);
+			int event = fgetc(fp), data = EOF;
 			if (event == EOF || !size--) return read_error(argv[1], fp);
 
-			printf(" %02X", event);
+			if (event & 0x80)
+			{
+				running_status = event;
+				printf(" %02X", event);
+			}
+			else if (running_status)
+			{
+				data = event;
+				event = running_status;
+				fputs(" ,,", stdout);
+			}
+			else
+			{
+				return read_error(argv[1], fp);
+			}
 
 			int len = 0;
 			bool text = false;
@@ -173,25 +188,27 @@ int main(const int argc, const char* const* const argv)
 					break;
 				}
 
-				default:
+				case 0xF:
 				{
 					switch (event)
 					{
 						case 0xF0: case 0xF7:
 						{
+							running_status = 0;
+
 							n = read_var_len(&len, fp);
 							if (!n || size < n) return read_error(argv[1], fp);
 							size -= n;
 							break;
 						}
-						
+
 						case 0xF2:
 						{
 							len = 2;
 							break;
 						}
 
-						case 0xF3:
+						case 0xF1: case 0xF3:
 						{
 							len = 1;
 							break;
@@ -199,6 +216,8 @@ int main(const int argc, const char* const* const argv)
 
 						case 0xFF:
 						{
+							running_status = 0;
+
 							const int meta = fgetc(fp);
 							if (meta == EOF || !size--) return read_error(argv[1], fp);
 
@@ -220,15 +239,20 @@ int main(const int argc, const char* const* const argv)
 
 			for (int j = 0; j < len; ++j)
 			{
-				const int c = fgetc(fp);
-				if (c == EOF || !size--) return read_error(argv[1], fp);
+				if (j || data == EOF)
+				{
+					data = fgetc(fp);
+					if (data == EOF || !size--) return read_error(argv[1], fp);
+				}
+
+				const int& c = data;
 
 				if (text && c >= 0x20 && c != '"' && c != '\\' && c < 0x7F)
 				{
 					if (!quote)
 					{
 						quote = true;
-						printf(" \"");
+						fputs(" \"", stdout);
 					}
 
 					putchar(c);
