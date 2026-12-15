@@ -278,9 +278,9 @@ int main(const int argc, const char* const* const argv)
 				case 0x51:
 				{
 					const int tempo = (buf[0] << 16) | (buf[1] << 8) | buf[2];
-					if (len < 3) break;
+					if (len < 3 || !tempo) break;
 
-					printf(" [%.6g BPM]", 60.0e+06 / (double)tempo);
+					printf(" [%.17g BPM]", 60.0e+06 / (double)tempo);
 					break;
 				}
 
